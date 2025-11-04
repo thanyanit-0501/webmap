@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/MarkerCluster.css">
+        <link rel="stylesheet" href="css/MarkerCluster.Default.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title></title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet.markercluster.js"></script>
+        <script src="data/clinic_1.js"></script>
+        <script>
+        var highlightLayer;
+        function highlightFeature(e) {
+            highlightLayer = e.target;
+
+            if (e.target.feature.geometry.type === 'LineString' || e.target.feature.geometry.type === 'MultiLineString') {
+              highlightLayer.setStyle({
+                color: '#ffff00',
+              });
+            } else {
+              highlightLayer.setStyle({
+                fillColor: '#ffff00',
+                fillOpacity: 1
+              });
+            }
+        }
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:22, minZoom:1
+        })
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/tomchadwin/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            if (bounds_group.getLayers().length) {
+                map.fitBounds(bounds_group.getBounds());
+            }
+        }
+        map.createPane('pane_OpenStreetMap_0');
+        map.getPane('pane_OpenStreetMap_0').style.zIndex = 400;
+        var layer_OpenStreetMap_0 = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            pane: 'pane_OpenStreetMap_0',
+            opacity: 1.0,
+            attribution: '',
+            minZoom: 1,
+            maxZoom: 22,
+            minNativeZoom: 0,
+            maxNativeZoom: 19
+        });
+        layer_OpenStreetMap_0;
+        map.addLayer(layer_OpenStreetMap_0);
+        function pop_clinic_1(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">สำนักบริหารพื้นที่อนุรักษ์ที่ 1 (ปราจีนบุรี)</th>\
+                        <td class="visible-with-data" id="สำนักบริหารพื้นที่อนุรักษ์ที่ 1 (ปราจีนบุรี)">' + (feature.properties['สำนักบริหารพื้นที่อนุรักษ์ที่ 1 (ปราจีนบุรี)'] !== null ? autolinker.link(String(feature.properties['สำนักบริหารพื้นที่อนุรักษ์ที่ 1 (ปราจีนบุรี)']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">สถานีเพาะเลี้ยงสัตว์ป่าช่องกล่ำบน</th>\
+                        <td class="visible-with-data" id="สถานีเพาะเลี้ยงสัตว์ป่าช่องกล่ำบน">' + (feature.properties['สถานีเพาะเลี้ยงสัตว์ป่าช่องกล่ำบน'] !== null ? autolinker.link(String(feature.properties['สถานีเพาะเลี้ยงสัตว์ป่าช่องกล่ำบน']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">สถานีเพาะเลี้ยงสัตว์ป่า</th>\
+                        <td class="visible-with-data" id="สถานีเพาะเลี้ยงสัตว์ป่า">' + (feature.properties['สถานีเพาะเลี้ยงสัตว์ป่า'] !== null ? autolinker.link(String(feature.properties['สถานีเพาะเลี้ยงสัตว์ป่า']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">หนองตะเคียนบอน</th>\
+                        <td class="visible-with-data" id="หนองตะเคียนบอน">' + (feature.properties['หนองตะเคียนบอน'] !== null ? autolinker.link(String(feature.properties['หนองตะเคียนบอน']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">วัฒนานคร</th>\
+                        <td class="visible-with-data" id="วัฒนานคร">' + (feature.properties['วัฒนานคร'] !== null ? autolinker.link(String(feature.properties['วัฒนานคร']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">สระแก้ว</th>\
+                        <td class="visible-with-data" id="สระแก้ว">' + (feature.properties['สระแก้ว'] !== null ? autolinker.link(String(feature.properties['สระแก้ว']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">13.976</th>\
+                        <td class="visible-with-data" id="13.976">' + (feature.properties['13.976'] !== null ? autolinker.link(String(feature.properties['13.976']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">102.2953</th>\
+                        <td class="visible-with-data" id="102.2953">' + (feature.properties['102.2953'] !== null ? autolinker.link(String(feature.properties['102.2953']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">48 P</th>\
+                        <td class="visible-with-data" id="48 P">' + (feature.properties['48 P'] !== null ? autolinker.link(String(feature.properties['48 P']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">207924</th>\
+                        <td class="visible-with-data" id="207924">' + (feature.properties['207924'] !== null ? autolinker.link(String(feature.properties['207924']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">1546526</th>\
+                        <td class="visible-with-data" id="1546526">' + (feature.properties['1546526'] !== null ? autolinker.link(String(feature.properties['1546526']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">ตำบลหนองตะเคียนบอน อำเภอวัฒนานคร จังหวัดสระแก้ว 27160</th>\
+                        <td class="visible-with-data" id="ตำบลหนองตะเคียนบอน อำเภอวัฒนานคร จังหวัดสระแก้ว 27160">' + (feature.properties['ตำบลหนองตะเคียนบอน อำเภอวัฒนานคร จังหวัดสระแก้ว 27160'] !== null ? autolinker.link(String(feature.properties['ตำบลหนองตะเคียนบอน อำเภอวัฒนานคร จังหวัดสระแก้ว 27160']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">082-9599246</th>\
+                        <td class="visible-with-data" id="082-9599246">' + (feature.properties['082-9599246'] !== null ? autolinker.link(String(feature.properties['082-9599246']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_clinic_1_0() {
+            return {
+                pane: 'pane_clinic_1',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(229,182,54,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_clinic_1');
+        map.getPane('pane_clinic_1').style.zIndex = 401;
+        map.getPane('pane_clinic_1').style['mix-blend-mode'] = 'normal';
+        var layer_clinic_1 = new L.geoJson(json_clinic_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_clinic_1',
+            layerName: 'layer_clinic_1',
+            pane: 'pane_clinic_1',
+            onEachFeature: pop_clinic_1,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_clinic_1_0(feature));
+            },
+        });
+        var cluster_clinic_1 = new L.MarkerClusterGroup({showCoverageOnHover: false,
+            spiderfyDistanceMultiplier: 2});
+        cluster_clinic_1.addLayer(layer_clinic_1);
+
+        bounds_group.addLayer(layer_clinic_1);
+        cluster_clinic_1.addTo(map);
+        var overlaysTree = [
+            {label: '<img src="legend/clinic_1.png" /> clinic', layer: cluster_clinic_1},
+            {label: "OpenStreetMap", layer: layer_OpenStreetMap_0, radioGroup: 'bm' },]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        </script>        
+    </body>
+</html>
